@@ -1,36 +1,84 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Recruiter Profile & Resume Study
 
-## Getting Started
+A short user-research form that asks recruiters/HR which candidate profile and which resume layout they prefer. Includes a password-protected admin dashboard with charts, side-bias diagnostics, searchable response list, and CSV export.
 
-First, run the development server:
+## Features
+
+- Multi-step form (name/email → segmentation → optional demographics → 2 side-by-side PDF comparisons)
+- Side-by-side PDF viewer with zoom, scroll, and "open in new tab"
+- A/B order is randomized per respondent to control for left-side bias (and the actual order shown is recorded)
+- SQLite for local dev, Postgres-ready for production (single `DATABASE_URL` switch)
+- Admin dashboard at `/admin` with KPI cards, role/hiring breakdown, choice-by-role cross-tabs, side-bias check, response table, and CSV export
+
+## Local development
 
 ```bash
+npm install
+npx prisma generate
+npx prisma migrate dev   # creates dev.db
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open <http://localhost:3000> for the form, <http://localhost:3000/admin> for the dashboard.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+The admin password is in `.env` as `ADMIN_PASSWORD` (default: `Kalai@2816`). Change `ADMIN_SESSION_SECRET` to any random string before deploying.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Deploying to Vercel
 
-## Learn More
+Vercel's filesystem is read-only at runtime, so you must use Postgres in production (not SQLite).
 
-To learn more about Next.js, take a look at the following resources:
+### 1. Provision a Postgres database
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Easiest option: [Neon](https://neon.tech) free tier (or Vercel Postgres / Supabase). Copy the connection string — it looks like `postgresql://user:pass@host/db?sslmode=require`.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+### 2. Switch the Prisma provider
 
-## Deploy on Vercel
+Edit `prisma/schema.prisma`:
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+```prisma
+datasource db {
+  provider = "postgresql"   // was "sqlite"
+}
+```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Delete the `prisma/migrations/` folder (the SQLite migration won't apply to Postgres) and instead push the schema directly:
+
+```bash
+DATABASE_URL="postgresql://…" npx prisma db push
+```
+
+### 3. Push to Vercel
+
+```bash
+vercel
+```
+
+Set these environment variables in the Vercel project settings:
+
+| Var | Value |
+| --- | --- |
+| `DATABASE_URL` | Your Postgres connection string |
+| `ADMIN_PASSWORD` | `Kalai@2816` (or whatever you want) |
+| `ADMIN_SESSION_SECRET` | Any random 32+ char string |
+
+### 4. Re-deploy
+
+`vercel --prod`. The `build` script runs `prisma generate` first so the client targets the right provider.
+
+## Tech
+
+- Next.js 16 (App Router, Turbopack) + TypeScript + Tailwind v4
+- Prisma 7 (with `@prisma/adapter-better-sqlite3` locally and `@prisma/adapter-pg` in production — auto-selected from the DATABASE_URL prefix in `src/lib/prisma.ts`)
+- react-pdf (pdfjs v5)
+- Recharts for dashboard charts
+- Zod for request validation
+
+## Where things live
+
+- Form: `src/components/FormFlow.tsx`
+- PDF viewer: `src/components/PdfPane.tsx`
+- Submission API: `src/app/api/responses/route.ts`
+- Dashboard (server): `src/app/admin/page.tsx`
+- Dashboard (client/charts): `src/app/admin/DashboardView.tsx`
+- Prisma schema: `prisma/schema.prisma`
+- PDFs: `public/pdfs/{profile-a,profile-b,resume-a,resume-b}.pdf`
